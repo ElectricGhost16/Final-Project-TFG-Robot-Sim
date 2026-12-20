@@ -1,0 +1,52 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" xmlns:gz="http://gazebosim.org/schema">
+	<xacro:property name="wheel_collision_radius" value="0.0385"/>
+	<xacro:macro name="mecanum_wheel_macro" params="prefix parent pos mesh fdir">
+		<!-- Reusable wheel link and mount joint; each call supplies its corner position and wheel type (left/right rollers). -->
+		<link name="${prefix}_link">
+			<visual>
+				<origin xyz="0 0 0" rpy="0 0 0"/>
+				<geometry>
+					<!-- Mesh already in metres, centred on the hub, with the axle along Y. -->
+					<mesh filename="package://projecte_final/urdf/meshes/${mesh}.dae"/>
+				</geometry>
+			</visual>
+			<collision>
+				<origin xyz="0 0 0" rpy="0 0 0"/>
+				<geometry>
+					<!-- Sphere of the wheel radius instead of the roller mesh: one contact point per wheel
+					     (like a Mecanum roller), stable friction and a much lighter physics step. -->
+					<sphere radius="${wheel_collision_radius}"/>
+				</geometry>
+			</collision>
+			<inertial>
+				<!-- Estimated 0.15 kg wheel as a solid cylinder, r = 0.0385 m, thickness 0.049 m, axle along Y. -->
+				<origin xyz="0 0 0" rpy="0 0 0"/>
+				<mass value="0.15"/>
+				<!-- Iyy=mr^2/2; Ixx=Izz=m(3r^2+t^2)/12. -->
+				<inertia ixx="0.0000856" ixy="0.0" ixz="0.0" iyy="0.0001112" iyz="0.0" izz="0.0000856"/>
+			</inertial>
+		</link>
+		<gazebo reference="${prefix}_link">
+			<mu1>1.0</mu1>
+			<mu2>0.0</mu2>
+			<collision>
+				<surface>
+					<friction>
+						<ode>
+							<mu>1.0</mu>
+							<mu2>0.0</mu2>
+							<fdir1 gz:expressed_in="base_footprint">${fdir}</fdir1>
+						</ode>
+					</friction>
+				</surface>
+			</collision>
+		</gazebo>
+		<joint name="${prefix}_joint" type="continuous">
+			<origin xyz="${pos}" rpy="0 0 0"/>
+			<parent link="${parent}"/>
+			<child link="${prefix}_link"/>
+			<axis xyz="0 1 0"/>
+		</joint>
+	</xacro:macro>
+</robot>

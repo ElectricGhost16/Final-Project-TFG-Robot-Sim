@@ -1,0 +1,174 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" xmlns:gz="http://gazebosim.org/schema" name="projecte_final_robot">
+	<xacro:include filename="xacros/mecanum_wheel.xacro"/>
+	<xacro:include filename="xacros/lidar.xacro"/>
+
+	<!-- Cálculos explicados en la memoria, apartado 2.2 -->
+	<!-- Dimensions measured from the CAD meshes (urdf/meshes/*.dae, already in metres, Z up, X forward):
+	     body 0.41 x 0.41 m, 80 mm mecanum wheels (real diameter 77 mm), motor shafts at x = +-117.2 mm,
+	     wheel centres at y = +-110.3 mm. -->
+	<xacro:property name="wheel_radius" value="0.0385"/>
+	<xacro:property name="wheel_x_offset" value="0.1172"/>
+	<xacro:property name="wheel_y_offset" value="0.1103"/>
+	<!-- base_link sits on the wheel axles, so it is one wheel radius above the ground. -->
+	<xacro:property name="base_link_height" value="${wheel_radius}"/>
+	<xacro:property name="wheel_z" value="0.0"/>
+	<!-- RPLIDAR A1M8 inside its case on two diagonal corners. The case base rests on top of the bottom plate
+	     (top at z = 0.0568 from base_link, plate 10 mm thick); the laser plane is 54.1 mm above the bottom of the case. -->
+	<!-- LiDAR en la diagonal a 45° -->
+	<xacro:property name="lidar_xy" value="0.144"/>
+	<xacro:property name="lidar_z" value="0.1109"/>
+	<xacro:property name="camera_x" value="0.1512"/>
+	<xacro:property name="camera_z" value="${0.20 - base_link_height}"/>
+
+	<!-- Ground-projection reference frame; the base and wheel links are descendants of this frame. -->
+	<link name="base_footprint"/>
+
+	<link name="base_link">
+		<visual>
+			<!-- Rotated 180 deg so the camera faces forward (+X) and the emergency-stop mushroom is at the rear.
+			     Wheels and the diagonal lidars are symmetric under this rotation, so they keep their poses. -->
+			<origin xyz="0 0 0" rpy="0 0 ${pi}"/>
+			<geometry>
+				<mesh filename="package://projecte_final/urdf/meshes/robot_body.dae"/>
+			</geometry>
+		</visual>
+		<collision>
+			<!-- Box from the bottom plate (z = 0.047) to the top deck (z = 0.222); the motors under the plate are left out. -->
+			<origin xyz="0 0 0.1345" rpy="0 0 0"/>
+			<geometry>
+				<box size="0.41 0.41 0.175"/>
+			</geometry>
+		</collision>
+		<inertial>
+			<!-- 5.5 kg chassis without wheels (plates, motors, battery, electronics), measured on the real robot; mass centred low. -->
+			<origin xyz="0 0 0.06" rpy="0 0 0"/>
+			<mass value="5.5"/>
+			<!-- Uniform box 0.41 x 0.41 x 0.24 m: Ixx=Iyy=m(a^2+h^2)/12, Izz=m(2a^2)/12. -->
+			<inertia ixx="0.103446" ixy="0.0" ixz="0.0" iyy="0.103446" iyz="0.0" izz="0.154092"/>
+		</inertial>
+	</link>
+
+	<joint name="base_footprint_joint" type="fixed">
+		<origin xyz="0 0 ${base_link_height}" rpy="0 0 0"/>
+		<parent link="base_footprint"/>
+		<child link="base_link"/>
+	</joint>
+
+	<gazebo reference="base_link">
+		<mu1>0.2</mu1>
+		<mu2>0.2</mu2>
+	</gazebo>
+
+	<!-- X configuration: front-left and rear-right use the "left" wheel, the other two the "right" wheel. -->
+	<xacro:mecanum_wheel_macro
+		prefix="front_left_wheel"
+		parent="base_link"
+		pos="${wheel_x_offset} ${wheel_y_offset} ${wheel_z}"
+		mesh="mecanum_wheel_80mm_left"
+		fdir="0.7071 -0.7071 0"/>
+	<xacro:mecanum_wheel_macro
+		prefix="front_right_wheel"
+		parent="base_link"
+		pos="${wheel_x_offset} -${wheel_y_offset} ${wheel_z}"
+		mesh="mecanum_wheel_80mm_right"
+		fdir="0.7071 0.7071 0"/>
+	<xacro:mecanum_wheel_macro
+		prefix="rear_left_wheel"
+		parent="base_link"
+		pos="-${wheel_x_offset} ${wheel_y_offset} ${wheel_z}"
+		mesh="mecanum_wheel_80mm_right"
+		fdir="0.7071 0.7071 0"/>
+	<xacro:mecanum_wheel_macro
+		prefix="rear_right_wheel"
+		parent="base_link"
+		pos="-${wheel_x_offset} -${wheel_y_offset} ${wheel_z}"
+		mesh="mecanum_wheel_80mm_left"
+		fdir="0.7071 -0.7071 0"/>
+
+	<!-- Two identical lidars on opposite corners, each looking outwards along the diagonal
+	     (front-right at -45 deg, rear-left at 135 deg). Together their 270 deg fields cover 360 deg. -->
+	<xacro:rplidar_macro
+		prefix="front_lidar"
+		parent="base_link"
+		pos="${lidar_xy} -${lidar_xy} ${lidar_z}"
+		rot="0 0 -${pi / 4}"
+		topic="/scan/front"/>
+	<xacro:rplidar_macro
+		prefix="rear_lidar"
+		parent="base_link"
+		pos="-${lidar_xy} ${lidar_xy} ${lidar_z}"
+		rot="0 0 ${3 * pi / 4}"
+		topic="/scan/rear"/>
+
+	<!-- Front camera, 0.20 m above the floor, mounted on the front panel (x = 0.1312); the link origin is the lens. -->
+	<link name="camera_link">
+		<visual>
+			<origin xyz="-0.01 0 0" rpy="0 0 0"/>
+			<geometry>
+				<box size="0.02 0.04 0.03"/>
+			</geometry>
+		</visual>
+		<inertial>
+			<mass value="0.01"/>
+			<inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6"/>
+		</inertial>
+	</link>
+	<joint name="camera_joint" type="fixed">
+		<origin xyz="${camera_x} 0 ${camera_z}" rpy="0 0 0"/>
+		<parent link="base_link"/>
+		<child link="camera_link"/>
+	</joint>
+	<!-- Optical frame (Z forward, X right, Y down), used by the image and the ArUco poses. -->
+	<link name="camera_optical_link"/>
+	<joint name="camera_optical_joint" type="fixed">
+		<origin xyz="0 0 0" rpy="${-pi / 2} 0 ${-pi / 2}"/>
+		<parent link="camera_link"/>
+		<child link="camera_optical_link"/>
+	</joint>
+	<gazebo reference="camera_link">
+		<sensor name="camera" type="camera">
+			<always_on>true</always_on>
+			<update_rate>15</update_rate>
+			<topic>/camera/image</topic>
+			<gz_frame_id>camera_optical_link</gz_frame_id>
+			<camera>
+				<camera_info_topic>/camera/camera_info</camera_info_topic>
+				<horizontal_fov>1.0472</horizontal_fov>
+				<image>
+					<width>1280</width>
+					<height>720</height>
+					<format>R8G8B8</format>
+				</image>
+				<clip>
+					<near>0.02</near>
+					<far>15</far>
+				</clip>
+			</camera>
+		</sensor>
+	</gazebo>
+
+	<gazebo>
+		<plugin filename="gz-sim-mecanum-drive-system" name="gz::sim::systems::MecanumDrive">
+			<front_left_joint>front_left_wheel_joint</front_left_joint>
+			<front_right_joint>front_right_wheel_joint</front_right_joint>
+			<back_left_joint>rear_left_wheel_joint</back_left_joint>
+			<back_right_joint>rear_right_wheel_joint</back_right_joint>
+			<wheel_separation>${2 * wheel_y_offset}</wheel_separation>
+			<wheelbase>${2 * wheel_x_offset}</wheelbase>
+			<wheel_radius>${wheel_radius}</wheel_radius>
+			<topic>/cmd_vel</topic>
+			<odom_topic>/odom</odom_topic>
+			<frame_id>odom</frame_id>
+			<child_frame_id>base_footprint</child_frame_id>
+			<odom_publish_frequency>25</odom_publish_frequency>
+		</plugin>
+		<plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+			<topic>/joint_states</topic>
+			<joint_name>front_left_wheel_joint</joint_name>
+			<joint_name>front_right_wheel_joint</joint_name>
+			<joint_name>rear_left_wheel_joint</joint_name>
+			<joint_name>rear_right_wheel_joint</joint_name>
+		</plugin>
+	</gazebo>
+</robot>

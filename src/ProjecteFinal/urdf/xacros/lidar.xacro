@@ -1,0 +1,58 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- Slamtec RPLIDAR A1M8. The link frame is the scan origin (centre of the rotating head, laser plane);
+       +X is the centre of the field of view. -->
+  <xacro:macro name="rplidar_macro" params="prefix parent pos rot topic">
+    <link name="${prefix}_link">
+      <visual>
+        <!-- Lidar together with its case. Mesh in metres with its origin at the scan origin (+X = field-of-view centre). -->
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://projecte_final/urdf/meshes/lidar_case_sim.dae"/>
+        </geometry>
+      </visual>
+      <inertial>
+        <!-- 0.17 kg, approximated as a 0.097 x 0.071 x 0.055 m box. -->
+        <mass value="0.17"/>
+        <inertia ixx="0.000115" ixy="0" ixz="0" iyy="0.000176" iyz="0" izz="0.000205"/>
+      </inertial>
+    </link>
+    <joint name="${prefix}_joint" type="fixed">
+      <origin xyz="${pos}" rpy="${rot}"/>
+      <parent link="${parent}"/>
+      <child link="${prefix}_link"/>
+    </joint>
+    <gazebo reference="${prefix}_link">
+      <sensor name="${prefix}_sensor" type="gpu_lidar">
+        <always_on>true</always_on>
+        <visualize>true</visualize>
+        <update_rate>10</update_rate>
+        <topic>${topic}</topic>
+        <gz_frame_id>${prefix}_link</gz_frame_id>
+        <lidar>
+          <scan>
+            <horizontal>
+              <!-- The A1M8 scans 360 deg, but from a corner the robot body blocks the inner quarter,
+                   so only the outer 270 deg are simulated (0.5 deg resolution). -->
+              <samples>541</samples>
+              <resolution>1</resolution>
+              <min_angle>-2.35619449</min_angle>
+              <max_angle>2.35619449</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <!-- A1M8 datasheet: 0.15 - 12 m. -->
+            <min>0.15</min>
+            <max>12.0</max>
+            <resolution>0.01</resolution>
+          </range>
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>0.01</stddev>
+          </noise>
+        </lidar>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+</robot>

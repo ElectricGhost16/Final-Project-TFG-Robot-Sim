@@ -1,0 +1,59 @@
+<!--
+  Basat en navigate_to_pose_w_replanning_and_recovery.xml de Nav2, amb dos canvis:
+  1. Mai neteja el costmap global: hi guarda la memòria d'obstacles detectats durant el tram
+     (la neteja la fa waypoint_follower.py en arribar a cada punt).
+  2. Si el planificador no troba camí, l'objectiu falla de seguida (sense spin/backup/wait),
+     perquè waypoint_follower.py doni l'alerta de camí bloquejat i esperi.
+  Les recuperacions de control (costmap local, spin, wait, backup) es mantenen.
+-->
+<root BTCPP_format="4" main_tree_to_execute="NavigateToPoseKeepObstacles">
+  <BehaviorTree ID="NavigateToPoseKeepObstacles">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <ProgressCheckerSelector selected_progress_checker="{selected_progress_checker}" default_progress_checker="progress_checker" topic_name="progress_checker_selector"/>
+        <GoalCheckerSelector selected_goal_checker="{selected_goal_checker}" default_goal_checker="general_goal_checker" topic_name="goal_checker_selector"/>
+        <PathHandlerSelector selected_path_handler="{selected_path_handler}" default_path_handler="PathHandler" topic_name="path_handler_selector"/>
+        <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+        <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+        <RateController hz="1.0">
+          <Fallback name="FallbackComputePathToPose">
+            <ReactiveSequence name="CheckIfNewPathNeeded">
+              <Inverter>
+                <GlobalUpdatedGoal/>
+              </Inverter>
+              <IsGoalNearby path="{path}" proximity_threshold="4.0" max_robot_pose_search_dist="1.5"/>
+              <TruncatePathLocal input_path="{path}" output_path="{remaining_path}" distance_forward="-1" distance_backward="0.0" />
+              <ValidatePath path="{remaining_path}"/>
+            </ReactiveSequence>
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}" error_msg="{compute_path_error_msg}"/>
+          </Fallback>
+        </RateController>
+        <RecoveryNode number_of_retries="1" name="FollowPath">
+          <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}" error_msg="{follow_path_error_msg}" tracking_feedback="{tracking_feedback}"/>
+          <Sequence>
+            <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+            <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+          </Sequence>
+        </RecoveryNode>
+      </PipelineSequence>
+      <!-- Les recuperacions només s'executen si ha fallat el controlador. follow_path_error_code conserva
+           l'error d'un FollowPath anterior del mateix objectiu, per això també es comprova que el
+           planificador no hagi fallat (codis 200-208 de ComputePathToPose; en planificar bé queda a 0). -->
+      <Sequence>
+        <Inverter>
+          <AreErrorCodesPresent error_code="{compute_path_error_code}" error_codes_to_check="200;201;202;203;204;205;206;207;208"/>
+        </Inverter>
+        <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+        <ReactiveFallback name="RecoveryFallback">
+          <GoalUpdated/>
+          <RoundRobin name="RecoveryActions">
+            <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+            <Spin spin_dist="1.57" error_code_id="{spin_error_code}" error_msg="{spin_error_msg}"/>
+            <Wait wait_duration="5.0" error_code_id="{wait_error_code}" error_msg="{wait_error_msg}"/>
+            <BackUp backup_dist="0.30" backup_speed="0.15" error_code_id="{backup_error_code}" error_msg="{backup_error_msg}"/>
+          </RoundRobin>
+        </ReactiveFallback>
+      </Sequence>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>
