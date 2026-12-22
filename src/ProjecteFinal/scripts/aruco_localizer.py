@@ -108,7 +108,7 @@ class ArucoLocalizer(Node):
             return
         if (diff := self.diff(m)) and (diff[0] >= MIN_SHIFT or abs(diff[1]) >= MIN_TURN):
             self.correct(m, *diff)
-
+    #La imagen va con lag asi que se usa la TF del momento de la imagen y no la actual 
     def diff(self, m):
         try:
             t = self.tf_buf.lookup_transform("map", "base_footprint", m.stamp, Duration(seconds=0.1)).transform
